@@ -1,129 +1,224 @@
-"""Build entry.png: a 1024x1024 newspaper-style summary of 29 Nov 2026 world news.
-Deterministic: no randomness, no clock, no network. Run: python3 build_image.py
-Sources verified 2026-11-30 via Reuters / Le Monde / AP / USGS / Dow Jones:
-- Spain: PP 132 seats, Vox 52, PSOE 116; right bloc 186/350, Sanchez concedes, ends 8 years.
-- Pakistan: army announces troops to Saudi Arabia vs Houthi attacks, first under Aug Mecca pact.
-- Kamchatka: M6.7, 29 Nov 01:15 local, depth ~191 km, no tsunami threat, no casualties reported.
-- Ukraine: Zelensky offers front-line ceasefire ahead of Abu Dhabi talks; drone war continues.
-- Taiwan: DPP won 10 of 22 local races on 28 Nov; Beijing insists on reunification.
-- SpaceX/Tesla move toward a possible $3.5tn merger; WLFI token falls over half.
-- Also: Black Friday online $13.1bn record; LA M5.0 quake, 90+ aftershocks; Macy's parade delayed.
+"""Build the 29 November 2026 news front page (entry.png).
+
+This is the builder behind the bundled image. It draws a
+newspaper-style front page at 1024 by 1024 pixels with Pillow:
+a masthead, one lead story, and a grid of shorter stories, all
+from the world news of Sunday 29 November 2026.
+
+Run it with an optional output path, for example:
+    python3 build_image.py /tmp/test-entry.png
+With no argument it writes entry.png next to this file.
+The drawing is deterministic: the same input always produces
+the same layout, and no network or clock is involved.
 """
+
+import sys
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SERIF_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+WIDTH = 1024
+HEIGHT = 1024
+MARGIN = 44
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+PAPER = (250, 246, 236)
+INK = (24, 24, 24)
+RED = (178, 34, 34)
+BLUE = (28, 68, 128)
+GREY = (110, 108, 100)
+LIGHT_GREY = (228, 224, 214)
+GOLD = (184, 134, 11)
 
-def wrap(draw, text, fnt, max_w):
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+
+
+def load_font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    """Load a DejaVu font, falling back to Pillow's default font."""
+    path = FONT_DIR / name
+    try:
+        return ImageFont.truetype(str(path), size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def wrap(draw: ImageDraw.ImageDraw, text: str, font, max_width: int):
+    """Split text into lines that fit inside max_width pixels."""
     words = text.split()
-    lines, cur = [], ""
-    for w in words:
-        trial = (cur + " " + w).strip()
-        if draw.textlength(trial, font=fnt) <= max_w:
-            cur = trial
+    lines, current = [], ""
+    for word in words:
+        trial = f"{current} {word}".strip()
+        if draw.textlength(trial, font=font) <= max_width:
+            current = trial
         else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
     return lines
 
-img = Image.new("RGB", (W, H), "white")
-d = ImageDraw.Draw(img)
 
-NAVY = (15, 42, 68)
-RED = (178, 34, 34)
-TEAL = (0, 110, 110)
-GOLD = (176, 124, 0)
-GREY = (90, 90, 90)
-LIGHT = (238, 240, 243)
-LINE = (200, 205, 210)
+def draw_lines(draw, x, y, text, font, max_width, spacing=6, fill=INK):
+    """Draw wrapped text starting at (x, y); return the y below it."""
+    for line in wrap(draw, text, font, max_width):
+        draw.text((x, y), line, font=font, fill=fill)
+        y += font.size + spacing
+    return y
 
-# Masthead
-d.rectangle([0, 0, W, 118], fill=NAVY)
-d.text((36, 18), "THE WORLD TODAY", font=font(SERIF_BOLD, 52), fill="white")
-d.text((36, 78), "SUNDAY  •  29 NOVEMBER 2026  •  SIX STORIES THAT DEFINED THE DAY",
-       font=font(BOLD, 17), fill=(180, 205, 225))
-d.rectangle([0, 118, W, 124], fill=RED)
+def rule(draw: ImageDraw.ImageDraw, x: int, y: int, width: int, weight: int = 2):
+    """Draw a horizontal rule of the given weight."""
+    draw.rectangle([x, y, x + width, y + weight], fill=INK)
 
-# Lead story: Spain
-d.rectangle([28, 142, 996, 348], outline=LINE, width=2)
-d.rectangle([28, 142, 996, 182], fill=RED)
-d.text((44, 150), "LEAD  —  SPAIN VOTES RIGHT", font=font(BOLD, 20), fill="white")
-d.text((44, 192), "Sanchez concedes as right wins",
-       font=font(BOLD, 36), fill=NAVY)
-d.text((44, 234), "PP 132, Vox 52, bloc 186 of 350",
-       font=font(BOLD, 36), fill=NAVY)
-body = ("Pedro Sanchez concedes defeat after eight years in power. "
-        "Turnout near 80%, the highest since 1982. Feijoo's PP and "
-        "Vox clear a majority; Vox is set for national government.")
-y = 282
-for line in wrap(d, body, font(REG, 20), 920):
-    d.text((44, y), line, font=font(REG, 20), fill=(40, 40, 40))
-    y += 26
 
-stories = [
-    ("MIDDLE EAST", TEAL, "Pakistan sends troops to Saudi",
-     "Islamabad announces troops to defend Saudi Arabia from "
-     "Houthi missile and drone attacks, first under the August "
-     "Mecca defence pact with Riyadh and Ankara."),
-    ("UKRAINE", NAVY, "Ceasefire offer as drones fly",
-     "Zelensky offers a front-line ceasefire ahead of US-mediated "
-     "talks in Abu Dhabi. Drone attacks continue on both sides, "
-     "with at least six killed in the latest strikes."),
-    ("QUAKES", GOLD, "Kamchatka 6.7, LA aftershocks",
-     "A magnitude 6.7 quake hits Kamchatka at 01:15 local time, "
-     "191 km deep; no tsunami threat, no casualties reported. "
-     "Los Angeles counts 90+ aftershocks after its 5.0 quake."),
-    ("TAIWAN", (60, 120, 60), "DPP wins 10 of 22 local races",
-     "Taiwan's ruling DPP wins 10 of 22 mayoral and county races. "
-     "Beijing insists on reunification after the vote."),
-    ("TECH & MARKETS", (110, 60, 140), "SpaceX-Tesla near $3.5tn deal",
-     "SpaceX and Tesla move toward a possible $3.5 trillion "
-     "all-stock merger. The Trump-linked WLFI token falls by "
-     "more than half overnight."),
-]
+def kicker(draw, x, y, text, font):
+    """Draw a small red section label."""
+    draw.text((x, y), text.upper(), font=font, fill=RED)
+    return y + font.size + 8
 
-cells = [
-    (28, 366, 474, 200),
-    (522, 366, 474, 200),
-    (28, 586, 474, 200),
-    (522, 586, 474, 200),
-    (28, 806, 474, 168),
-]
-for (x, y0, w, h), (tag, color, head, body) in zip(cells, stories):
-    d.rectangle([x, y0, x + w, y0 + h], outline=LINE, width=2)
-    d.rectangle([x, y0, x + w, y0 + 38], fill=color)
-    d.text((x + 14, y0 + 9), tag, font=font(BOLD, 18), fill="white")
-    yy = y0 + 50
-    for line in wrap(d, head, font(BOLD, 23), w - 28):
-        d.text((x + 14, yy), line, font=font(BOLD, 23), fill=NAVY)
-        yy += 29
-    yy += 4
-    for line in wrap(d, body, font(REG, 18), w - 28):
-        d.text((x + 14, yy), line, font=font(REG, 18), fill=(40, 40, 40))
-        yy += 23
 
-# Also box
-x, y0, w, h = 522, 806, 474, 168
-d.rectangle([x, y0, x + w, y0 + h], outline=LINE, width=2, fill=LIGHT)
-d.text((x + 14, y0 + 12), "ALSO TODAY", font=font(BOLD, 18), fill=NAVY)
-also = ("Black Friday online spending hits a record $13.1bn. "
-        "Macy's 100th Thanksgiving parade is delayed by weather. "
-        "Ebola deaths pass 6,000 in DR Congo's worst outbreak.")
-yy = y0 + 40
-for line in wrap(d, also, font(REG, 18), w - 28):
-    d.text((x + 14, yy), line, font=font(REG, 18), fill=(40, 40, 40))
-    yy += 23
+def story(draw, x, y, width, kicker_text, headline, body, head_size=30):
+    """Draw one story block and return the y below it."""
+    small = load_font("DejaVuSans-Bold.ttf", 15)
+    head = load_font("DejaVuSerif-Bold.ttf", head_size)
+    text_font = load_font("DejaVuSans.ttf", 18)
+    y = kicker(draw, x, y, kicker_text, small)
+    y = draw_lines(draw, x, y, headline, head, width, spacing=2)
+    y += 6
+    y = draw_lines(draw, x, y, body, text_font, width, spacing=4)
+    return y
 
-d.text((28, 992), "Compiled from public news briefs  •  29 November 2026",
-       font=font(REG, 14), fill=GREY)
 
-img.save("entry.png", "PNG", optimize=True)
-print("saved entry.png")
+def masthead(draw):
+    """Draw the page masthead and date line; return the y below it."""
+    title = load_font("DejaVuSerif-Bold.ttf", 64)
+    date_font = load_font("DejaVuSans-Bold.ttf", 20)
+    draw.text((MARGIN, 30), "THE WORLD IN ONE PAGE", font=title, fill=INK)
+    draw.text(
+        (MARGIN, 108),
+        "SUNDAY 29 NOVEMBER 2026  ·  THE DAY'S NEWS IN ONE IMAGE",
+        font=date_font,
+        fill=GREY,
+    )
+    rule(draw, MARGIN, 142, WIDTH - 2 * MARGIN, weight=4)
+    return 162
+
+def build(output: Path) -> Path:
+    """Draw the whole front page and save it to output."""
+    image = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
+    draw = ImageDraw.Draw(image)
+
+    y = masthead(draw)
+    col = WIDTH - 2 * MARGIN
+    half = (col - 28) // 2
+
+    # Lead story: Spain's general election.
+    y = story(
+        draw, MARGIN, y, col,
+        "Lead  ·  Spain votes",
+        "Spain turns right as the PP wins 132 seats",
+        "The People's Party took 132 seats and Vox 52, giving the "
+        "right-wing bloc 186 of 350 seats. The Socialists won 116. "
+        "Prime Minister Pedro Sánchez conceded, ending eight years "
+        "in office, after a vote with turnout near 80 percent.",
+        head_size=44,
+    )
+    y += 14
+    rule(draw, MARGIN, y, col)
+    y += 16
+
+    # Second row: Pakistan and the Kamchatka quake, side by side.
+    left_y = story(
+        draw, MARGIN, y, half,
+        "Middle East",
+        "Pakistan sends troops to Saudi Arabia",
+        "Pakistan said on 29 November it would send troops to "
+        "Saudi Arabia to guard against Houthi attacks, the first "
+        "deployment under an August defence pact. No troop numbers "
+        "were published.",
+        head_size=26,
+    )
+    right_y = story(
+        draw, MARGIN + half + 28, y, half,
+        "Earthquake",
+        "Magnitude 6.7 quake strikes off Kamchatka",
+        "A magnitude 6.7 earthquake struck off Russia's Kamchatka "
+        "peninsula at about 01:15 local time, about 191 km deep. "
+        "There was no tsunami threat and no casualties reported.",
+        head_size=26,
+    )
+    y = max(left_y, right_y) + 14
+    rule(draw, MARGIN, y, col)
+    y += 16
+
+    # Third row: Ukraine and Taiwan, side by side.
+    left_y = story(
+        draw, MARGIN, y, half,
+        "Ukraine",
+        "Zelenskyy offers a front-line ceasefire",
+        "President Zelenskyy proposed a ceasefire along the front "
+        "line ahead of talks in Abu Dhabi, while drone attacks "
+        "continued and at least six people were killed.",
+        head_size=26,
+    )
+    right_y = story(
+        draw, MARGIN + half + 28, y, half,
+        "Taiwan",
+        "DPP wins 10 of 22 in local elections",
+        "Taiwan's ruling DPP won 10 of 22 mayoral and county races "
+        "in local elections. Beijing restated its claim that "
+        "Taiwan is part of China.",
+        head_size=26,
+    )
+    y = max(left_y, right_y) + 14
+    rule(draw, MARGIN, y, col)
+    y += 16
+
+    # Bottom strip: markets, and an "also today" box.
+    y = story(
+        draw, MARGIN, y, col,
+        "Markets",
+        "SpaceX and Tesla edge towards a possible $3.5tn merger",
+        "SpaceX and Tesla moved closer to an all-stock merger that "
+        "could be worth about $3.5tn, while the Trump-linked WLFI "
+        "token fell by more than half in a day.",
+        head_size=26,
+    )
+    y += 8
+    draw.rectangle(
+        [MARGIN, y, WIDTH - MARGIN, y + 74], outline=GOLD, width=2
+    )
+    small = load_font("DejaVuSans-Bold.ttf", 16)
+    body_font = load_font("DejaVuSans.ttf", 17)
+    draw.text((MARGIN + 14, y + 10), "ALSO TODAY", font=small, fill=GOLD)
+    draw.text(
+        (MARGIN + 14, y + 36),
+        "Black Friday online sales hit a record $13.1bn  ·  Macy's parade delayed",
+        font=body_font, fill=INK,
+    )
+    draw.text(
+        (MARGIN + 14, y + 56),
+        "Los Angeles aftershocks pass 90  ·  Ebola deaths in DR Congo pass 6,000",
+        font=body_font, fill=INK,
+    )
+
+    # Footer.
+    foot = load_font("DejaVuSans.ttf", 14)
+    draw.text(
+        (MARGIN, HEIGHT - 34),
+        "Sources: Reuters, Le Monde, AP, USGS, Dow Jones. 29 November 2026.",
+        font=foot, fill=GREY,
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    image.save(output, format="PNG")
+    return output
+
+
+def main() -> int:
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "entry.png"
+    path = build(output)
+    print(f"wrote {path} ({path.stat().st_size} bytes, {WIDTH}x{HEIGHT})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
